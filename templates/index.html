@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Professional Gantt Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    .range-container { display:flex; flex-direction:column; gap:6px; }
+    .range-sliders { position:relative; height:40px; }
+    .range-sliders input[type=range]{ position:absolute; left:0; top:0; width:100%; pointer-events:none; background:transparent; }
+    .range-sliders input[type=range]::-webkit-slider-thumb { pointer-events:auto; }
+    .range-labels { display:flex; justify-content:space-between; font-size:11px; color:#555; }
+    .selected-range { font-size:11px; color:#0033A0; font-weight:600; text-align:center; }
+    header h1 { display:inline-block; margin-right:20px; }
+    header nav a { color:#fff; text-decoration:none; background:#3761A8; padding:6px 10px; border-radius:4px; font-size:12px; }
+    header nav a:hover { filter:brightness(1.1); }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Event Tracking system for MP Govt</h1>
+  <nav><a href="/data">Manage Data</a></nav>
+</header>
+<main>
+  <section class="filters">
+    <form id="filter-form" method="get" action="/">
+      <div class="filter-group">
+        <label for="y_axis">Y-Axis Dimension</label>
+        <select name="y_axis" id="y_axis">
+          {% for opt in y_axis_options %}
+          <option value="{{opt}}" {% if opt == y_axis %}selected{% endif %}>{{opt}}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="x_scale">X-Axis Scale</label>
+        <select name="x_scale" id="x_scale">
+          {% for xs in x_scale_options %}
+          <option value="{{xs}}" {% if xs == x_scale %}selected{% endif %}>{{xs}}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="label_field">Bar Label Field</label>
+        <select name="label_field" id="label_field">
+          {% for opt in label_options %}
+          <option value="{{opt}}" {% if opt == label_field %}selected{% endif %}>{{opt}}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Priority (multi)</label>
+        <select name="priority" multiple size="6">
+          {% for p in priorities %}
+          <option value="{{p}}" {% if p in sel_priorities %}selected{% endif %}>{{p}}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if sectors %}
+      <div class="filter-group">
+        <label>Sector (multi)</label>
+        <select name="sector" multiple size="6">
+          {% for s in sectors %}
+          <option value="{{s}}" {% if s in sel_sectors %}selected{% endif %}>{{s}}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      {% if locations %}
+      <div class="filter-group">
+        <label>Location (multi)</label>
+        <select name="location" multiple size="6">
+          {% for l in locations %}
+          <option value="{{l}}" {% if l in sel_locations %}selected{% endif %}>{{l}}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="filter-group">
+        <label>Date Range</label>
+        <div class="range-container">
+          <div class="range-sliders">
+            <input type="range" id="rangeStart" min="0" max="{{total_days}}" value="{{start_offset}}" step="1">
+            <input type="range" id="rangeEnd" min="0" max="{{total_days}}" value="{{end_offset}}" step="1">
+          </div>
+          <div class="selected-range" id="rangeDisplay"></div>
+          <div class="range-labels">
+            <span>{{data_min_fmt}}</span>
+            <span>{{data_max_fmt}}</span>
+          </div>
+        </div>
+        <input type="hidden" id="start_date" name="start_date" value="{{start_date}}" />
+        <input type="hidden" id="end_date" name="end_date" value="{{end_date}}" />
+      </div>
+      <div class="filter-group full">
+        <label for="search">Search Event</label>
+        <input type="text" name="search" id="search" placeholder="Type to search..." value="{{search}}" />
+      </div>
+      <div class="actions">
+        <button type="submit">Apply</button>
+        <button type="button" id="reset-btn">Reset</button>
+      </div>
+    </form>
+  </section>
+  <section class="chart-panel">
+    <div class="chart-wrapper">
+      <img id="gantt-image" src="/chart.png?{{ request.query_string.decode('utf-8') }}" alt="Gantt Chart" />
+    </div>
+  </section>
+</main>
+<footer>
+  <p>&copy; 2025 Professional Dashboard</p>
+</footer>
+<script>
+  const form = document.getElementById('filter-form');
+  const rangeStart = document.getElementById('rangeStart');
+  const rangeEnd = document.getElementById('rangeEnd');
+  const startHidden = document.getElementById('start_date');
+  const endHidden = document.getElementById('end_date');
+  const display = document.getElementById('rangeDisplay');
+  const dataMinISO = '{{data_min}}';
+  const totalDays = {{total_days}};
+
+  function isoToDate(iso){ return new Date(iso + 'T00:00:00'); }
+  const dataMin = isoToDate(dataMinISO);
+
+  function offsetToDate(offset){
+    const d = new Date(dataMin.getTime());
+    d.setDate(d.getDate() + offset);
+    return d;
+  }
+  function formatDateISO(d){ return d.toISOString().slice(0,10); }
+  function formatDateDisplay(d){ const dd=String(d.getDate()).padStart(2,'0'); const mm=String(d.getMonth()+1).padStart(2,'0'); const yyyy=d.getFullYear(); return `${dd}-${mm}-${yyyy}`; }
+  function updateDates(){
+    let s = parseInt(rangeStart.value,10);
+    let e = parseInt(rangeEnd.value,10);
+    if(s>e){ [s,e] = [e,s]; rangeStart.value=s; rangeEnd.value=e; }
+    const sd = offsetToDate(s); const ed = offsetToDate(e);
+    startHidden.value = formatDateISO(sd);
+    endHidden.value = formatDateISO(ed);
+    display.textContent = `${formatDateDisplay(sd)}  ?  ${formatDateDisplay(ed)}`;
+  }
+  rangeStart.addEventListener('input', updateDates);
+  rangeEnd.addEventListener('input', updateDates);
+  updateDates();
+
+  form.addEventListener('change', (e) => {
+    if(e.target===rangeStart || e.target===rangeEnd) return; // slider handled manually
+    form.submit();
+  });
+  document.getElementById('reset-btn').addEventListener('click', (e) => {
+    e.preventDefault();
+    window.location = '/';
+  });
+</script>
+</body>
+</html>
